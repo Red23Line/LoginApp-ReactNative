@@ -1,5 +1,6 @@
 import { LinearGradient } from "expo-linear-gradient";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { doc, getDoc } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import {
   Pressable,
@@ -7,127 +8,166 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  View
+  View,
 } from "react-native";
 import TaskCard from "../components/TaskCard";
+import { auth, db } from "../config/firebase";
 import { Task } from "../data/tasks";
-import { createTask, getTasks } from "../services/tasksApi";
+import { logoutUser, subscribeAuthState } from "../services/authService";
+import {
+  createTask,
+  getTasks,
+  updateTaskCompleted,
+} from "../services/tasksApi";
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { username } = useLocalSearchParams<{
+  const { username: paramUsername } = useLocalSearchParams<{
     username?: string;
   }>();
 
+  const [displayName, setDisplayName] = useState(
+    paramUsername || auth.currentUser?.displayName || ""
+  );
+
   const [tasks, setTasks] = useState<Task[]>([]);
-const [isLoadingTasks, setIsLoadingTasks] = useState(true);
-const [taskLoadError, setTaskLoadError] = useState("");
+  const [isLoadingTasks, setIsLoadingTasks] = useState(true);
+  const [taskLoadError, setTaskLoadError] = useState("");
 
- const [showAddForm, setShowAddForm] = useState(false);
- const [newTitle, setNewTitle] = useState("");
- const [newSubject, setNewSubject] = useState("");
- const [newDeadline, setNewDeadline] = useState("");
- const [addTaskError, setAddTaskError] = useState("");
- const [isSavingTask, setIsSavingTask] = useState(false);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newSubject, setNewSubject] = useState("");
+  const [newDeadline, setNewDeadline] = useState("");
+  const [addTaskError, setAddTaskError] = useState("");
+  const [isSavingTask, setIsSavingTask] = useState(false);
 
-useEffect(() => {
-  let isActive = true;
+  useEffect(() => {
+    let isActive = true;
 
-  const loadTasks = async () => {
-    try {
-      setIsLoadingTasks(true);
-      setTaskLoadError("");
-
-      const remoteTasks = await getTasks();
-
-      if (isActive) {
-        setTasks(remoteTasks);
+    const unsubscribe = subscribeAuthState(async (currentUser) => {
+      if (!currentUser) {
+        if (isActive) {
+          setTasks([]);
+          setIsLoadingTasks(false);
+        }
+        return;
       }
-    } catch (error) {
-      if (isActive) {
-        setTaskLoadError(
-          error instanceof Error
-            ? error.message
-            : "Gagal mengambil data tugas"
-        );
+
+      // Ambil nama user dari profil Firebase Auth atau Firestore
+      if (currentUser.displayName) {
+        setDisplayName(currentUser.displayName);
+      } else if (!paramUsername) {
+        try {
+          const userSnap = await getDoc(doc(db, "users", currentUser.uid));
+          if (userSnap.exists() && userSnap.data().name) {
+            setDisplayName(userSnap.data().name);
+          } else if (currentUser.email) {
+            setDisplayName(currentUser.email.split("@")[0]);
+          }
+        } catch {
+          if (currentUser.email) {
+            setDisplayName(currentUser.email.split("@")[0]);
+          }
+        }
       }
-    } finally {
-      if (isActive) {
-        setIsLoadingTasks(false);
+
+      // Muat daftar tugas milik user yang sedang login
+      try {
+        setIsLoadingTasks(true);
+        setTaskLoadError("");
+        const remoteTasks = await getTasks();
+        if (isActive) {
+          setTasks(remoteTasks);
+        }
+      } catch (error) {
+        if (isActive) {
+          setTaskLoadError(
+            error instanceof Error
+              ? error.message
+              : "Gagal mengambil data tugas"
+          );
+        }
+      } finally {
+        if (isActive) {
+          setIsLoadingTasks(false);
+        }
       }
-    }
-  };
+    });
 
-  loadTasks();
+    return () => {
+      isActive = false;
+      unsubscribe();
+    };
+  }, [paramUsername]);
 
-  return () => {
-    isActive = false;
-  };
-}, []);
-
-  const completedTasks = tasks.filter(
-    (task) => task.completed
-  ).length;
-
+  const completedTasks = tasks.filter((task) => task.completed).length;
   const pendingTasks = tasks.length - completedTasks;
-
   const progress =
     tasks.length === 0
       ? 0
       : Math.round((completedTasks / tasks.length) * 100);
 
-  const toggleTask = (id: string | number) => {
+  const toggleTask = async (id: string | number) => {
+    const targetTask = tasks.find((t) => t.id === id);
+    if (!targetTask) return;
+
+    const nextCompleted = !targetTask.completed;
+
     setTasks((currentTasks) =>
       currentTasks.map((task) =>
-        task.id === id
-          ? { ...task, completed: !task.completed }
-          : task
+        task.id === id ? { ...task, completed: nextCompleted } : task
       )
     );
+
+    try {
+      await updateTaskCompleted(id, nextCompleted);
+    } catch {
+      // Kembalikan state jika gagal update ke Firestore
+      setTasks((currentTasks) =>
+        currentTasks.map((task) =>
+          task.id === id ? { ...task, completed: !nextCompleted } : task
+        )
+      );
+    }
   };
 
-const addTask = async () => {
-  if (
-    !newTitle.trim() ||
-    !newSubject.trim() ||
-    !newDeadline.trim()
-  ) {
-    setAddTaskError("Semua kolom wajib diisi!");
-    return;
-  }
+  const addTask = async () => {
+    if (!newTitle.trim() || !newSubject.trim() || !newDeadline.trim()) {
+      setAddTaskError("Semua kolom wajib diisi!");
+      return;
+    }
 
-  try {
-    setIsSavingTask(true);
-    setAddTaskError("");
+    try {
+      setIsSavingTask(true);
+      setAddTaskError("");
 
-    const createdTask = await createTask({
-      title: newTitle.trim(),
-      subject: newSubject.trim(),
-      deadline: newDeadline.trim(),
-      completed: false,
-    });
+      const createdTask = await createTask({
+        title: newTitle.trim(),
+        subject: newSubject.trim(),
+        deadline: newDeadline.trim(),
+        completed: false,
+      });
 
-    setTasks((currentTasks) => [
-      ...currentTasks,
-      createdTask,
-    ]);
+      setTasks((currentTasks) => [...currentTasks, createdTask]);
 
-    setNewTitle("");
-    setNewSubject("");
-    setNewDeadline("");
-    setAddTaskError("");
-    setShowAddForm(false);
+      setNewTitle("");
+      setNewSubject("");
+      setNewDeadline("");
+      setAddTaskError("");
+      setShowAddForm(false);
+    } catch (error) {
+      setAddTaskError(
+        error instanceof Error ? error.message : "Gagal menyimpan tugas"
+      );
+    } finally {
+      setIsSavingTask(false);
+    }
+  };
 
-  } catch (error) {
-    setAddTaskError(
-      error instanceof Error
-        ? error.message
-        : "Gagal menyimpan tugas"
-    );
-  } finally {
-    setIsSavingTask(false);
-  }
-};
+  const handleLogout = async () => {
+    await logoutUser();
+    router.replace("/");
+  };
 
   return (
     <LinearGradient
@@ -149,7 +189,7 @@ const addTask = async () => {
 
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>
-              {(username?.trim().charAt(0) || "S").toUpperCase()}
+              {(displayName?.trim().charAt(0) || "S").toUpperCase()}
             </Text>
           </View>
         </View>
@@ -158,7 +198,7 @@ const addTask = async () => {
         <View style={styles.greetingSection}>
           <Text style={styles.eyebrow}>YOUR STUDY SPACE</Text>
           <Text style={styles.greeting}>
-            Halo, {username || "Mahasiswa"}! 👋
+            Halo, {displayName || "Mahasiswa"}! 👋
           </Text>
           <Text style={styles.subtitle}>
             Siap membuat harimu lebih produktif?
@@ -199,12 +239,7 @@ const addTask = async () => {
           </View>
 
           <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${progress}%` },
-              ]}
-            />
+            <View style={[styles.progressFill, { width: `${progress}%` }]} />
           </View>
 
           <Text style={styles.progressCaption}>
@@ -222,115 +257,106 @@ const addTask = async () => {
           </View>
           <Text style={styles.sectionIcon}>📝</Text>
         </View>
-<Pressable
-  style={styles.addTaskButton}
-  onPress={() => {
-    setShowAddForm(!showAddForm);
-    setAddTaskError("");
-  }}
->
-  <Text style={styles.addTaskButtonText}>
-    + Tambah Tugas
-  </Text>
-</Pressable>
 
-{showAddForm && (
-  <View style={styles.addTaskForm}>
-    <Text style={styles.formTitle}>
-      Tugas Baru 📝
-    </Text>
+        <Pressable
+          style={styles.addTaskButton}
+          onPress={() => {
+            setShowAddForm(!showAddForm);
+            setAddTaskError("");
+          }}
+        >
+          <Text style={styles.addTaskButtonText}>+ Tambah Tugas</Text>
+        </Pressable>
 
-    <TextInput
-      style={styles.formInput}
-      placeholder="Nama tugas"
-      value={newTitle}
-      onChangeText={setNewTitle}
-    />
+        {showAddForm && (
+          <View style={styles.addTaskForm}>
+            <Text style={styles.formTitle}>Tugas Baru 📝</Text>
 
-    <TextInput
-      style={styles.formInput}
-      placeholder="Nama mata kuliah"
-      value={newSubject}
-      onChangeText={setNewSubject}
-    />
+            <TextInput
+              style={styles.formInput}
+              placeholder="Nama tugas"
+              value={newTitle}
+              onChangeText={setNewTitle}
+            />
 
-    <TextInput
-      style={styles.formInput}
-      placeholder="Deadline (contoh: 5 Nov 2026)"
-      value={newDeadline}
-      onChangeText={setNewDeadline}
-    />
+            <TextInput
+              style={styles.formInput}
+              placeholder="Nama mata kuliah"
+              value={newSubject}
+              onChangeText={setNewSubject}
+            />
 
-    {addTaskError !== "" && (
-      <Text style={styles.formError}>
-        {addTaskError}
-      </Text>
-    )}
+            <TextInput
+              style={styles.formInput}
+              placeholder="Deadline (contoh: 5 Nov 2026)"
+              value={newDeadline}
+              onChangeText={setNewDeadline}
+            />
 
-    <Pressable
-  style={styles.submitTaskButton}
-  onPress={addTask}
-  disabled={isSavingTask}
->
-  <Text style={styles.submitTaskText}>
-    {isSavingTask ? "Menyimpan..." : "Simpan Tugas"}
-  </Text>
-</Pressable>
+            {addTaskError !== "" && (
+              <Text style={styles.formError}>{addTaskError}</Text>
+            )}
 
-    <Pressable
-      style={styles.cancelTaskButton}
-      onPress={() => {
-        setShowAddForm(false);
-        setAddTaskError("");
-      }}
-    >
-      <Text style={styles.cancelTaskText}>
-        Batal
-      </Text>
-    </Pressable>
-  </View>
-)}
+            <Pressable
+              style={styles.submitTaskButton}
+              onPress={addTask}
+              disabled={isSavingTask}
+            >
+              <Text style={styles.submitTaskText}>
+                {isSavingTask ? "Menyimpan..." : "Simpan Tugas"}
+              </Text>
+            </Pressable>
 
-{isLoadingTasks && (
-  <Text style={styles.sectionSubtitle}>
-    Memuat tugas dari server...
-  </Text>
-)}
+            <Pressable
+              style={styles.cancelTaskButton}
+              onPress={() => {
+                setShowAddForm(false);
+                setAddTaskError("");
+              }}
+            >
+              <Text style={styles.cancelTaskText}>Batal</Text>
+            </Pressable>
+          </View>
+        )}
 
-{taskLoadError !== "" && (
-  <Text style={styles.formError}>
-    Gagal memuat tugas: {taskLoadError}
-  </Text>
-)}
+        {isLoadingTasks && (
+          <Text style={styles.sectionSubtitle}>
+            Memuat tugas dari server...
+          </Text>
+        )}
 
-{!isLoadingTasks &&
-  taskLoadError === "" &&
-  tasks.length === 0 && (
-    <Text style={styles.sectionSubtitle}>
-      Belum ada tugas. Tambahkan tugas pertamamu!
-    </Text>
-)}
+        {taskLoadError !== "" && (
+          <Text style={styles.formError}>
+            Gagal memuat tugas: {taskLoadError}
+          </Text>
+        )}
 
-{tasks.map((task) => (
-  <TaskCard
-    key={task.id}
-    task={task}
-    onToggle={toggleTask}
-    onPressDetail={() =>
-      router.push({
-        pathname: "/task-detail",
-        params: {
-          id: String(task.id),
-          title: task.title,
-          subject: task.subject,
-          deadline: task.deadline,
-          completed: String(task.completed),
-          username: username || "",
-        },
-      })
-    }
-  />
-))}
+        {!isLoadingTasks && taskLoadError === "" && tasks.length === 0 && (
+          <Text style={styles.sectionSubtitle}>
+            Belum ada tugas. Tambahkan tugas pertamamu!
+          </Text>
+        )}
+
+        {tasks.map((task) => (
+          <TaskCard
+            key={task.id}
+            task={task}
+            onToggle={toggleTask}
+            onPressDetail={() =>
+              router.push({
+                pathname: "/task-detail",
+                params: {
+                  id: String(task.id),
+                  title: task.title,
+                  subject: task.subject,
+                  deadline: task.deadline,
+                  completed: String(task.completed),
+                  username: displayName || "",
+                },
+              })
+            }
+          />
+        ))}
 
         {/* Schedule */}
         <View style={styles.sectionHeader}>
@@ -350,9 +376,7 @@ const addTask = async () => {
           </View>
           <View style={styles.scheduleDivider} />
           <View style={styles.scheduleInfo}>
-            <Text style={styles.scheduleTitle}>
-              Mobile Programming
-            </Text>
+            <Text style={styles.scheduleTitle}>Mobile Programming</Text>
             <Text style={styles.scheduleSubtitle}>
               Ruang kelas • Contoh jadwal
             </Text>
@@ -372,34 +396,31 @@ const addTask = async () => {
               Ruang kelas • Contoh jadwal
             </Text>
           </View>
-          <View
-            style={[styles.scheduleDot, styles.scheduleDotBlue]}
-          />
+          <View style={[styles.scheduleDot, styles.scheduleDotBlue]} />
         </View>
 
-<Pressable
-  onPress={() => router.push("/schedule")}
-  style={({ pressed }) => ({
-    backgroundColor: "#7C3AED",
-    padding: 15,
-    borderRadius: 14,
-    alignItems: "center",
-    marginTop: 12,
-    marginBottom: 20,
-    opacity: pressed ? 0.7 : 1,
-  })}
->
-  <Text
-    style={{
-      color: "#FFFFFF",
-      fontSize: 13,
-      fontWeight: "800",
-    }}
-  >
-    Lihat Jadwal Lengkap →
-  </Text>
-</Pressable>
-
+        <Pressable
+          onPress={() => router.push("/schedule")}
+          style={({ pressed }) => ({
+            backgroundColor: "#7C3AED",
+            padding: 15,
+            borderRadius: 14,
+            alignItems: "center",
+            marginTop: 12,
+            marginBottom: 20,
+            opacity: pressed ? 0.7 : 1,
+          })}
+        >
+          <Text
+            style={{
+              color: "#FFFFFF",
+              fontSize: 13,
+              fontWeight: "800",
+            }}
+          >
+            Lihat Jadwal Lengkap →
+          </Text>
+        </Pressable>
 
         {/* Logout */}
         <Pressable
@@ -407,7 +428,7 @@ const addTask = async () => {
             styles.logoutButton,
             pressed && styles.pressed,
           ]}
-          onPress={() => router.replace("/")}
+          onPress={handleLogout}
         >
           <Text style={styles.logoutText}>Keluar dari StudyMate</Text>
         </Pressable>
@@ -729,80 +750,80 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   addTaskButton: {
-  backgroundColor: "#7C3AED",
-  borderRadius: 14,
-  paddingVertical: 14,
-  alignItems: "center",
-  marginBottom: 16,
-},
+    backgroundColor: "#7C3AED",
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginBottom: 16,
+  },
 
-addTaskButtonText: {
-  color: "#FFFFFF",
-  fontSize: 14,
-  fontWeight: "800",
-},
+  addTaskButtonText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+  },
 
-addTaskForm: {
-  backgroundColor: "#FFFFFF",
-  borderRadius: 18,
-  padding: 18,
-  marginBottom: 18,
-  elevation: 2,
-  shadowColor: "#312E81",
-  shadowOffset: { width: 0, height: 3 },
-  shadowOpacity: 0.06,
-  shadowRadius: 7,
-},
+  addTaskForm: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 18,
+    elevation: 2,
+    shadowColor: "#312E81",
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 7,
+  },
 
-formTitle: {
-  color: "#312E81",
-  fontSize: 17,
-  fontWeight: "800",
-  marginBottom: 15,
-},
+  formTitle: {
+    color: "#312E81",
+    fontSize: 17,
+    fontWeight: "800",
+    marginBottom: 15,
+  },
 
-formInput: {
-  backgroundColor: "#F5F3FF",
-  borderWidth: 1,
-  borderColor: "#DDD6FE",
-  borderRadius: 11,
-  paddingHorizontal: 13,
-  paddingVertical: 12,
-  fontSize: 13,
-  color: "#312E81",
-  marginBottom: 12,
-},
+  formInput: {
+    backgroundColor: "#F5F3FF",
+    borderWidth: 1,
+    borderColor: "#DDD6FE",
+    borderRadius: 11,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    fontSize: 13,
+    color: "#312E81",
+    marginBottom: 12,
+  },
 
-formError: {
-  color: "#DC2626",
-  fontSize: 12,
-  marginBottom: 12,
-},
+  formError: {
+    color: "#DC2626",
+    fontSize: 12,
+    marginBottom: 12,
+  },
 
-submitTaskButton: {
-  backgroundColor: "#7C3AED",
-  borderRadius: 11,
-  padding: 13,
-  alignItems: "center",
-  marginTop: 4,
-},
+  submitTaskButton: {
+    backgroundColor: "#7C3AED",
+    borderRadius: 11,
+    padding: 13,
+    alignItems: "center",
+    marginTop: 4,
+  },
 
-submitTaskText: {
-  color: "#FFFFFF",
-  fontWeight: "800",
-  fontSize: 13,
-},
+  submitTaskText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 13,
+  },
 
-cancelTaskButton: {
-  padding: 12,
-  alignItems: "center",
-},
+  cancelTaskButton: {
+    padding: 12,
+    alignItems: "center",
+  },
 
-cancelTaskText: {
-  color: "#7C3AED",
-  fontWeight: "700",
-  fontSize: 13,
-},
+  cancelTaskText: {
+    color: "#7C3AED",
+    fontWeight: "700",
+    fontSize: 13,
+  },
   pressed: {
     opacity: 0.7,
   },

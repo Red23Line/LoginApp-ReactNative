@@ -1,7 +1,16 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  query,
+  updateDoc,
+  where,
+} from "firebase/firestore";
+import { auth, db } from "../config/firebase";
 
-const BASE_URL = "http://localhost:3001/api/tasks";
-
-// Format tugas aplikasi
+// Format tugas aplikasi (tetap kompatibel dengan tipe Task di data/tasks.ts)
 export type RemoteTask = {
   id: string;
   title: string;
@@ -10,95 +19,70 @@ export type RemoteTask = {
   completed: boolean;
 };
 
-// Struktur response ReqRes
-type ReqResRecord = {
-  id: string;
-  data?: {
-    title?: string;
-    subject?: string;
-    deadline?: string;
-    completed?: boolean | string;
-  };
-};
+const TASKS_COLLECTION = "tasks";
 
-type ReqResResponse = {
-  data?: ReqResRecord[];
-  error?: string;
-  message?: string;
-};
-
-type ReqResRecordResponse = {
-  data?: ReqResRecord;
-  error?: string;
-  message?: string;
-};
-
-// Mapping data API ke format aplikasi
-function mapTask(record: ReqResRecord): RemoteTask {
-  return {
-    id: record.id,
-    title: record.data?.title ?? "",
-    subject: record.data?.subject ?? "",
-    deadline: record.data?.deadline ?? "",
-    completed:
-      record.data?.completed === true ||
-      record.data?.completed === "true",
-  };
-}
-
-// GET: mengambil semua tugas
+// GET: mengambil semua tugas milik user yang sedang login
 export async function getTasks(): Promise<RemoteTask[]> {
-  const response = await fetch(BASE_URL, {
-    method: "GET",
-    headers: {
-      Accept: "application/json",
-    },
+  const user = auth.currentUser;
+  if (!user) return [];
+
+  const q = query(
+    collection(db, TASKS_COLLECTION),
+    where("userId", "==", user.uid)
+  );
+
+  const snapshot = await getDocs(q);
+  const records = snapshot.docs.map((item) => {
+    const data = item.data();
+    return {
+      id: item.id,
+      title: data.title ?? "",
+      subject: data.subject ?? "",
+      deadline: data.deadline ?? "",
+      completed: Boolean(data.completed),
+      createdAtMs: typeof data.createdAtMs === "number" ? data.createdAtMs : 0,
+    };
   });
 
-  const result = (await response.json()) as ReqResResponse;
-
-  if (!response.ok) {
-    throw new Error(
-      result.message ||
-      result.error ||
-      `API Error: ${response.status}`
-    );
-  }
-
-  const records = Array.isArray(result.data)
-    ? result.data
-    : [];
-
-  return records.map(mapTask);
+  records.sort((a, b) => a.createdAtMs - b.createdAtMs);
+  return records.map(({ createdAtMs, ...task }) => task);
 }
 
-// POST: menambahkan tugas baru
+// POST: menambahkan tugas baru ke Firestore
 export async function createTask(
   task: Omit<RemoteTask, "id">
 ): Promise<RemoteTask> {
-  const response = await fetch(BASE_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify(task),
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error("Sesi login tidak ditemukan. Silakan login ulang.");
+  }
+
+  const docRef = await addDoc(collection(db, TASKS_COLLECTION), {
+    title: task.title,
+    subject: task.subject,
+    deadline: task.deadline,
+    completed: task.completed,
+    userId: user.uid,
+    createdAtMs: Date.now(),
   });
 
-  const result =
-    (await response.json()) as ReqResRecordResponse;
+  return {
+    id: docRef.id,
+    ...task,
+  };
+}
 
-  if (!response.ok) {
-    throw new Error(
-      result.message ||
-      result.error ||
-      `API Error: ${response.status}`
-    );
-  }
+// UPDATE: menyimpan perubahan status centang tugas ke Firestore
+export async function updateTaskCompleted(
+  taskId: string | number,
+  completed: boolean
+): Promise<void> {
+  await updateDoc(doc(db, TASKS_COLLECTION, String(taskId)), {
+    completed,
+  });
+}
 
-  if (!result.data?.id) {
-    throw new Error("Invalid response from backend");
-  }
-
-  return mapTask(result.data);
+// DELETE: menghapus tugas dari Firestore (opsional untuk halaman task-detail)
+export async function deleteTask(taskId: string | number): Promise<void> {
+  await deleteDoc(doc(db, TASKS_COLLECTION, String(taskId)));
 }

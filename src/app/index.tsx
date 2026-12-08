@@ -1,4 +1,3 @@
-
 import { LinearGradient } from "expo-linear-gradient";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -14,6 +13,11 @@ import {
 
 import InputField from "../components/InputField";
 import PrimaryButton from "../components/PrimaryButton";
+import {
+  getFirebaseAuthErrorMessage,
+  loginWithEmail,
+  registerWithEmail,
+} from "../services/authService";
 
 type FormMode = "login" | "register";
 
@@ -28,25 +32,32 @@ export default function Index() {
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const [message, setMessage] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isSubmitting) return;
+
     const cleanUsername = username.trim();
+    const cleanEmail = email.trim();
 
-    // Validasi username dan password
-    if (!cleanUsername || !password.trim()) {
-      setMessage("Username dan password wajib diisi");
+    if (!cleanEmail || !password.trim()) {
+      setMessage("Email dan password wajib diisi");
       return;
     }
 
-    // Validasi khusus Register
+    if (!cleanEmail.includes("@")) {
+      setMessage("Format email tidak valid");
+      return;
+    }
+
     if (mode === "register") {
-      if (!email.trim()) {
-        setMessage("Email wajib diisi");
+      if (!cleanUsername) {
+        setMessage("Username wajib diisi");
         return;
       }
 
-      if (!email.includes("@")) {
-        setMessage("Format email tidak valid");
+      if (password.length < 6) {
+        setMessage("Password minimal 6 karakter");
         return;
       }
 
@@ -61,15 +72,30 @@ export default function Index() {
       }
     }
 
-    // Berhasil melewati validasi
-    setMessage("");
+    try {
+      setIsSubmitting(true);
+      setMessage("");
 
-    router.replace({
-      pathname: "/home",
-      params: {
-        username: cleanUsername,
-      },
-    });
+      if (mode === "register") {
+        await registerWithEmail(cleanUsername, cleanEmail, password);
+        router.replace({
+          pathname: "/home",
+          params: { username: cleanUsername },
+        });
+      } else {
+        const user = await loginWithEmail(cleanEmail, password);
+        router.replace({
+          pathname: "/home",
+          params: {
+            username: user.displayName || cleanEmail.split("@")[0],
+          },
+        });
+      }
+    } catch (error: any) {
+      setMessage(getFirebaseAuthErrorMessage(error?.code));
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const switchMode = (newMode: FormMode) => {
@@ -141,25 +167,25 @@ export default function Index() {
           </View>
 
           <View style={styles.form}>
-            <Text style={styles.label}>Username</Text>
-
-            <InputField
-              placeholder="Enter your username"
-              value={username}
-              onChangeText={setUsername}
-            />
-
             {mode === "register" && (
               <>
-                <Text style={styles.label}>Email</Text>
+                <Text style={styles.label}>Username</Text>
 
                 <InputField
-                  placeholder="Enter your email"
-                  value={email}
-                  onChangeText={setEmail}
+                  placeholder="Enter your username"
+                  value={username}
+                  onChangeText={setUsername}
                 />
               </>
             )}
+
+            <Text style={styles.label}>Email</Text>
+
+            <InputField
+              placeholder="Enter your email"
+              value={email}
+              onChangeText={setEmail}
+            />
 
             <Text style={styles.label}>Password</Text>
 
@@ -186,7 +212,9 @@ export default function Index() {
             <PrimaryButton
               onPress={handleSubmit}
               title={
-                mode === "login"
+                isSubmitting
+                  ? "Please wait..."
+                  : mode === "login"
                   ? "Sign In →"
                   : "Create Account →"
               }
@@ -194,14 +222,10 @@ export default function Index() {
           </View>
 
           {message !== "" && (
-            <Text style={styles.errorMessage}>
-              {message}
-            </Text>
+            <Text style={styles.errorMessage}>{message}</Text>
           )}
 
-          <Text style={styles.footer}>
-            Welcome to StudyMate 💜
-          </Text>
+          <Text style={styles.footer}>Welcome to StudyMate 💜</Text>
         </View>
       </ScrollView>
     </LinearGradient>
