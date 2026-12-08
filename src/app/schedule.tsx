@@ -1,27 +1,21 @@
-
+import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useState } from "react";
 import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
+  Pressable,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  View,
 } from "react-native";
 
 import { scheduleData } from "../data/schedule";
 
-const days = [
-  "Senin",
-  "Selasa",
-  "Rabu",
-  "Kamis",
-  "Jumat",
-];
+const days = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat"];
 
 export default function ScheduleScreen() {
   const router = useRouter();
-
   const [selectedDay, setSelectedDay] = useState("Senin");
 
   const filteredSchedule = scheduleData.filter(
@@ -29,294 +23,366 @@ export default function ScheduleScreen() {
   );
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.content}>
-
+    <View style={styles.screen}>
+      <StatusBar barStyle="light-content" />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      >
+        {/* Top Back Navigation */}
         <Pressable
-          onPress={() =>
-            router.replace("/home")
-          }
-          style={styles.backButton}
+          onPress={() => router.replace("/home")}
+          style={({ pressed }) => [
+            styles.backButton,
+            pressed && styles.pressed,
+          ]}
         >
-          <Text style={styles.backText}>
-            ← Kembali ke Dashboard
-          </Text>
+          <Ionicons name="arrow-back" size={16} color="#C4B5FD" />
+          <Text style={styles.backText}>Kembali ke Dashboard</Text>
         </Pressable>
 
-        <Text style={styles.eyebrow}>
-          STUDYMATE • EDUCATION
-        </Text>
-
-        <Text style={styles.heading}>
-          Jadwal Kuliah 📅
-        </Text>
-
-        <Text style={styles.subtitle}>
-          Atur waktu belajar dan kegiatan kuliahmu.
-        </Text>
+        {/* Header */}
+        <View style={styles.headerBlock}>
+          <View style={styles.eyebrowBadge}>
+            <Ionicons name="calendar-outline" size={13} color="#A78BFA" />
+            <Text style={styles.eyebrow}>STUDYMATE • SCHEDULE</Text>
+          </View>
+          <Text style={styles.heading}>Jadwal Kuliah</Text>
+          <Text style={styles.subtitle}>
+            Atur waktu belajar dan pantau sesi perkuliahan mingguanmu.
+          </Text>
+        </View>
 
         {/* Pilihan Hari */}
-        <Text style={styles.sectionTitle}>
-          Pilih Hari
-        </Text>
+        <Text style={styles.sectionTitle}>Pilih Hari</Text>
 
         <View style={styles.dayContainer}>
-          {days.map((day) => (
-            <Pressable
-              key={day}
-              style={[
-                styles.dayButton,
-                selectedDay === day &&
-                  styles.activeDayButton,
-              ]}
-              onPress={() => setSelectedDay(day)}
-            >
-              <Text
+          {days.map((day) => {
+            const isActive = selectedDay === day;
+            return (
+              <Pressable
+                key={day}
                 style={[
-                  styles.dayText,
-                  selectedDay === day &&
-                    styles.activeDayText,
+                  styles.dayButton,
+                  isActive && styles.activeDayButton,
                 ]}
+                onPress={() => setSelectedDay(day)}
               >
-                {day.substring(0, 3)}
-              </Text>
-            </Pressable>
-          ))}
+                <Text
+                  style={[
+                    styles.dayText,
+                    isActive && styles.activeDayText,
+                  ]}
+                >
+                  {day.substring(0, 3)}
+                </Text>
+                {isActive && <View style={styles.activeDot} />}
+              </Pressable>
+            );
+          })}
         </View>
 
         {/* Daftar Jadwal */}
-        <Text style={styles.sectionTitle}>
-          Jadwal {selectedDay}
-        </Text>
+        <View style={styles.listHeader}>
+          <Text style={styles.sectionTitle}>Jadwal {selectedDay}</Text>
+          <View style={styles.countPill}>
+            <Text style={styles.countPillText}>
+              {filteredSchedule.length} Kelas
+            </Text>
+          </View>
+        </View>
 
         {filteredSchedule.length > 0 ? (
           filteredSchedule.map((item) => (
-            <View
-              key={item.id}
-              style={styles.scheduleCard}
-            >
+            <View key={item.id} style={styles.scheduleCard}>
               <View style={styles.iconBox}>
-                <Text style={styles.subjectIcon}>
-                  {item.icon}
-                </Text>
+                <Text style={styles.subjectIcon}>{item.icon}</Text>
               </View>
 
               <View style={styles.scheduleInfo}>
-                <Text style={styles.subjectTitle}>
-                  {item.subject}
-                </Text>
+                <Text style={styles.subjectTitle}>{item.subject}</Text>
 
-                <Text style={styles.timeText}>
-                  {item.startTime} - {item.endTime}
-                </Text>
+                <View style={styles.metaRow}>
+                  <Ionicons name="time-outline" size={13} color="#A78BFA" />
+                  <Text style={styles.timeText}>
+                    {item.startTime} - {item.endTime}
+                  </Text>
+                </View>
 
-                <Text style={styles.roomText}>
-                  📍 {item.room}
-                </Text>
+                <View style={styles.metaRow}>
+                  <Ionicons
+                    name="location-outline"
+                    size={13}
+                    color="#64748B"
+                  />
+                  <Text style={styles.roomText}>{item.room}</Text>
+                </View>
               </View>
             </View>
           ))
         ) : (
           <View style={styles.emptyCard}>
+            <View style={styles.emptyIconCircle}>
+              <Ionicons name="sunny-outline" size={24} color="#A78BFA" />
+            </View>
+            <Text style={styles.emptyTitle}>Hari Bebas Kuliah</Text>
             <Text style={styles.emptyText}>
-              🎉 Tidak ada jadwal kuliah hari ini.
+              Tidak ada jadwal perkuliahan pada hari {selectedDay}.
             </Text>
           </View>
         )}
 
+        {/* Study Tip Card */}
         <View style={styles.infoCard}>
-          <Text style={styles.infoTitle}>
-            💜 Study Tip
-          </Text>
-
+          <View style={styles.infoHeader}>
+            <Ionicons name="bulb-outline" size={18} color="#A78BFA" />
+            <Text style={styles.infoTitle}>Study Tip</Text>
+          </View>
           <Text style={styles.infoText}>
-            Persiapkan materi sebelum kelas dimulai
-            agar kegiatan belajar lebih efektif.
+            Persiapkan materi 15 menit sebelum kelas dimulai agar diskusi dan
+            catatan kuliah lebih efektif.
           </Text>
         </View>
 
         <Text style={styles.footer}>
           StudyMate • Your companion in learning
         </Text>
-
-      </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
-    backgroundColor: "#F5F3FF",
+    backgroundColor: "#090D16",
   },
-
   content: {
     width: "100%",
     maxWidth: 720,
     alignSelf: "center",
-    padding: 22,
-    paddingTop: 35,
-    paddingBottom: 45,
+    padding: 20,
+    paddingTop: 28,
+    paddingBottom: 48,
   },
-
   backButton: {
-    marginBottom: 25,
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 8,
+    backgroundColor: "#111827",
+    borderWidth: 1,
+    borderColor: "#1F2937",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 12,
+    marginBottom: 24,
   },
-
   backText: {
-    color: "#7C3AED",
+    color: "#E2E8F0",
     fontSize: 13,
     fontWeight: "700",
   },
-
+  headerBlock: {
+    marginBottom: 24,
+  },
+  eyebrowBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: "rgba(139, 92, 246, 0.14)",
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.28)",
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    marginBottom: 10,
+  },
   eyebrow: {
-    color: "#8B5CF6",
-    fontSize: 11,
+    color: "#C4B5FD",
+    fontSize: 10,
     fontWeight: "800",
-    letterSpacing: 1.5,
+    letterSpacing: 1.2,
   },
-
   heading: {
-    color: "#312E81",
-    fontSize: 27,
+    color: "#F8FAFC",
+    fontSize: 28,
     fontWeight: "800",
-    marginTop: 8,
+    letterSpacing: -0.4,
   },
-
   subtitle: {
-    color: "#8B85A3",
+    color: "#94A3B8",
     fontSize: 13,
-    marginTop: 8,
-    marginBottom: 28,
+    lineHeight: 20,
+    marginTop: 6,
   },
-
   sectionTitle: {
-    color: "#312E81",
+    color: "#F8FAFC",
     fontSize: 16,
     fontWeight: "800",
-    marginBottom: 14,
-    marginTop: 12,
+    marginBottom: 12,
   },
-
   dayContainer: {
     flexDirection: "row",
     gap: 8,
-    marginBottom: 25,
+    marginBottom: 26,
   },
-
   dayButton: {
     flex: 1,
     paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    backgroundColor: "#111827",
     alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
-    borderColor: "#DDD6FE",
+    borderColor: "#1F2937",
+    gap: 5,
   },
-
   activeDayButton: {
-    backgroundColor: "#7C3AED",
-    borderColor: "#7C3AED",
+    backgroundColor: "#4F46E5",
+    borderColor: "#6366F1",
   },
-
   dayText: {
-    color: "#6B6480",
-    fontSize: 12,
+    color: "#94A3B8",
+    fontSize: 13,
     fontWeight: "700",
   },
-
   activeDayText: {
     color: "#FFFFFF",
   },
-
+  activeDot: {
+    width: 5,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: "#FFFFFF",
+  },
+  listHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  countPill: {
+    backgroundColor: "#111827",
+    borderWidth: 1,
+    borderColor: "#1F2937",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    marginBottom: 12,
+  },
+  countPillText: {
+    color: "#94A3B8",
+    fontSize: 11,
+    fontWeight: "700",
+  },
   scheduleCard: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 17,
-    padding: 17,
-    marginBottom: 13,
-    elevation: 2,
-    shadowColor: "#312E81",
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.06,
-    shadowRadius: 7,
+    backgroundColor: "#111827",
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: "#1F2937",
   },
-
   iconBox: {
     width: 50,
     height: 50,
     borderRadius: 14,
-    backgroundColor: "#EDE9FE",
+    backgroundColor: "#1E1B4B",
+    borderWidth: 1,
+    borderColor: "rgba(99, 102, 241, 0.3)",
     alignItems: "center",
     justifyContent: "center",
     marginRight: 14,
   },
-
   subjectIcon: {
-    fontSize: 24,
+    fontSize: 22,
   },
-
   scheduleInfo: {
     flex: 1,
+    gap: 5,
   },
-
   subjectTitle: {
-    color: "#312E81",
-    fontSize: 14,
+    color: "#F8FAFC",
+    fontSize: 15,
     fontWeight: "800",
-    marginBottom: 6,
   },
-
+  metaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   timeText: {
-    color: "#7C3AED",
+    color: "#C4B5FD",
     fontSize: 12,
     fontWeight: "700",
   },
-
   roomText: {
-    color: "#9690A8",
-    fontSize: 11,
-    marginTop: 5,
+    color: "#94A3B8",
+    fontSize: 12,
   },
-
   emptyCard: {
-    backgroundColor: "#FFFFFF",
-    padding: 22,
-    borderRadius: 16,
+    backgroundColor: "#111827",
+    borderWidth: 1,
+    borderColor: "#1F2937",
+    padding: 26,
+    borderRadius: 20,
     alignItems: "center",
+    gap: 6,
   },
-
+  emptyIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "rgba(139, 92, 246, 0.14)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    color: "#F8FAFC",
+    fontSize: 15,
+    fontWeight: "700",
+  },
   emptyText: {
-    color: "#7C3AED",
-    fontSize: 13,
-    fontWeight: "600",
+    color: "#94A3B8",
+    fontSize: 12,
+    textAlign: "center",
   },
-
   infoCard: {
-    backgroundColor: "#EDE9FE",
+    backgroundColor: "rgba(99, 102, 241, 0.12)",
+    borderWidth: 1,
+    borderColor: "rgba(129, 140, 248, 0.25)",
     padding: 18,
-    borderRadius: 17,
+    borderRadius: 18,
     marginTop: 20,
   },
-
-  infoTitle: {
-    color: "#6D28D9",
-    fontSize: 14,
-    fontWeight: "800",
+  infoHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
     marginBottom: 8,
   },
-
-  infoText: {
-    color: "#6B6480",
-    fontSize: 12,
-    lineHeight: 20,
+  infoTitle: {
+    color: "#C4B5FD",
+    fontSize: 14,
+    fontWeight: "800",
   },
-
+  infoText: {
+    color: "#CBD5E1",
+    fontSize: 12,
+    lineHeight: 19,
+  },
   footer: {
-    color: "#A29BB5",
+    color: "#64748B",
     fontSize: 11,
     textAlign: "center",
-    marginTop: 30,
+    marginTop: 28,
+  },
+  pressed: {
+    opacity: 0.8,
   },
 });

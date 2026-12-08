@@ -1,16 +1,11 @@
-import {
-    Pressable,
-    StyleSheet,
-    Text,
-    View,
-} from "react-native";
-
+import { Ionicons } from "@expo/vector-icons";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Task } from "../data/tasks";
 
 type TaskCardProps = {
   task: Task;
   onToggle: (id: string | number) => void;
-  onPressDetail: () => void;
+  onPressDetail?: () => void;
 };
 
 export default function TaskCard({
@@ -18,142 +13,127 @@ export default function TaskCard({
   onToggle,
   onPressDetail,
 }: TaskCardProps) {
+  const isUrgent =
+    task.deadline.toLowerCase().includes("hari ini") ||
+    task.deadline.toLowerCase().includes("besok");
+
   return (
-    <View style={styles.taskCard}>
-      {/* Checklist */}
+    <Pressable
+      onPress={onPressDetail}
+      style={({ pressed }) => [
+        styles.card,
+        task.completed && styles.cardCompleted,
+        pressed && styles.pressed,
+      ]}
+    >
       <Pressable
-        style={[
-          styles.checkbox,
-          task.completed && styles.checkboxChecked,
-        ]}
         onPress={() => onToggle(task.id)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: task.completed }}
+        hitSlop={10}
+        style={[styles.checkbox, task.completed && styles.checkboxChecked]}
       >
         {task.completed && (
-          <Text style={styles.checkmark}>✓</Text>
+          <Ionicons name="checkmark" size={15} color="#FFFFFF" />
         )}
       </Pressable>
 
-      {/* Informasi Tugas */}
-      <Pressable
-        style={styles.taskInfo}
-        onPress={onPressDetail}
-      >
+      <View style={styles.info}>
         <Text
-          style={[
-            styles.taskTitle,
-            task.completed && styles.taskCompleted,
-          ]}
+          style={[styles.title, task.completed && styles.titleCompleted]}
+          numberOfLines={2}
         >
           {task.title}
         </Text>
+        <Text style={styles.subject}>{task.subject}</Text>
+      </View>
 
-        <Text style={styles.taskSubject}>
-          {task.subject}
-        </Text>
-      </Pressable>
-
-      {/* Deadline */}
       <View
         style={[
-          styles.deadlineBadge,
-          task.deadline === "Hari ini" &&
-            !task.completed &&
-            styles.urgentBadge,
+          styles.badge,
+          isUrgent && !task.completed && styles.urgentBadge,
         ]}
       >
         <Text
           style={[
-            styles.deadlineText,
-            task.deadline === "Hari ini" &&
-              !task.completed &&
-              styles.urgentText,
+            styles.badgeText,
+            isUrgent && !task.completed && styles.urgentBadgeText,
           ]}
         >
-          {task.completed ? "Selesai" : task.deadline}
+          {task.deadline}
         </Text>
       </View>
-    </View>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  taskCard: {
+  card: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#111827",
+    borderRadius: 18,
     padding: 15,
-    borderRadius: 16,
-    marginBottom: 12,
+    marginBottom: 10,
+    borderWidth: 1,
+    borderColor: "#1F2937",
     gap: 12,
-    elevation: 2,
-    shadowColor: "#312E81",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.06,
-    shadowRadius: 5,
   },
-
+  cardCompleted: {
+    backgroundColor: "#0D1320",
+    borderColor: "#172033",
+  },
   checkbox: {
-    width: 23,
-    height: 23,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: "#A78BFA",
+    width: 24,
+    height: 24,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: "#475569",
+    backgroundColor: "#1E293B",
     alignItems: "center",
     justifyContent: "center",
   },
-
   checkboxChecked: {
     backgroundColor: "#7C3AED",
-    borderColor: "#7C3AED",
+    borderColor: "#8B5CF6",
   },
-
-  checkmark: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "800",
-  },
-
-  taskInfo: {
+  info: {
     flex: 1,
   },
-
-  taskTitle: {
-    color: "#312E81",
-    fontSize: 13,
-    fontWeight: "800",
+  title: {
+    color: "#F8FAFC",
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 20,
   },
-
-  taskCompleted: {
+  titleCompleted: {
+    color: "#64748B",
     textDecorationLine: "line-through",
-    color: "#9CA3AF",
   },
-
-  taskSubject: {
-    color: "#9690A8",
-    fontSize: 11,
-    marginTop: 5,
+  subject: {
+    color: "#94A3B8",
+    fontSize: 12,
+    marginTop: 3,
   },
-
-  deadlineBadge: {
-    backgroundColor: "#EDE9FE",
+  badge: {
+    backgroundColor: "rgba(139, 92, 246, 0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(167, 139, 250, 0.25)",
+    borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 9,
+    paddingVertical: 5,
   },
-
+  badgeText: {
+    color: "#C4B5FD",
+    fontSize: 11,
+    fontWeight: "700",
+  },
   urgentBadge: {
-    backgroundColor: "#FEE2E2",
+    backgroundColor: "rgba(239, 68, 68, 0.15)",
+    borderColor: "rgba(248, 113, 113, 0.3)",
   },
-
-  deadlineText: {
-    color: "#7C3AED",
-    fontSize: 10,
-    fontWeight: "800",
+  urgentBadgeText: {
+    color: "#FCA5A5",
   },
-
-  urgentText: {
-    color: "#DC2626",
+  pressed: {
+    opacity: 0.8,
   },
 });
